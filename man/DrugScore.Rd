@@ -13,7 +13,8 @@ DrugScore(
   gse92742_gctx_path,
   clusters = NULL,
   case = NULL,
-  fda_drugs_only = TRUE
+  fda_drugs_only = TRUE,
+  by_cluster = FALSE
 )
 }
 \arguments{
@@ -45,9 +46,13 @@ estimation. By default, it uses all clusters.}
 
 \item{fda_drugs_only}{logical; if TRUE, will only return FDA-approved drugs, 
 else, will return all drugs/compounds.}
+
+\item{by_cluster}{If TRUE, return one ranking per eligible cluster with unit weight.}
 }
 \value{
-A data frame of drug score, P-value and FDR.
+By default, one row per drug. With by_cluster = TRUE, columns are cluster, drug,
+Drug.therapeutic.score, P.value and FDR. The output FDR is BH-adjusted within
+each cluster. The score uses the input GetDrug FDR.
 }
 \description{
 The drug score is a comprehensive estimation of drug therapeutic 

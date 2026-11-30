@@ -454,6 +454,22 @@ Drug.score <- DrugScore(cell_metadata, cluster_degs = Gene.list,
                         gse70138_gctx_path = gse70138_gctx_path)
 ```
 
+For a separate ranking in every eligible cluster, add `by_cluster = TRUE`.
+To inspect one tumor–normal cluster pair, also pass its label:
+
+```r
+C1.scores <- DrugScore(cell_metadata, Gene.list, Drug.ident.res, tissue = "breast",
+                       gse70138_gctx_path = gse70138_gctx_path,
+                       gse92742_gctx_path = gse92742_gctx_path,
+                       case = Case, clusters = "C1", by_cluster = TRUE)
+head(C1.scores)
+```
+
+Each row describes one drug in that cluster. The case and control cells were
+paired by cluster during differential expression. A cluster needs at least
+four selected case cells. The score uses that cluster's GetDrug FDR and the
+fraction of its measured significant genes reversed by the drug.
+
 #### Step 6: Select mono-drug therapies
 ```
 library('Asgard')
