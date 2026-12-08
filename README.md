@@ -470,6 +470,40 @@ paired by cluster during differential expression. A cluster needs at least
 four selected case cells. The score uses that cluster's GetDrug FDR and the
 fraction of its measured significant genes reversed by the drug.
 
+To choose a group interactively in RStudio, list the eligible labels and pass
+the user's selection to `DrugScore`:
+
+```r
+case_counts <- table(as.character(cell_metadata$cluster[cell_metadata$sample %in% Case]))
+choices <- Reduce(intersect, list(names(case_counts[case_counts > 3]),
+                                  names(Gene.list), names(Drug.ident.res)))
+if (!length(choices)) stop("No eligible groups in these inputs.")
+choice <- utils::select.list(choices, title = "Choose a cell type or cluster")
+if (!nzchar(choice)) stop("Selection cancelled.")
+chosen_drugs <- DrugScore(cell_metadata, Gene.list, Drug.ident.res, tissue = "breast",
+                          gse70138_gctx_path = gse70138_gctx_path,
+                          gse92742_gctx_path = gse92742_gctx_path,
+                          case = Case, clusters = choice, by_cluster = TRUE)
+head(chosen_drugs)
+```
+
+The choice uses the labels in the analysis. The public breast tutorial uses
+cluster IDs such as `C1`. To offer a cell type such as `Basal epithelial`, use
+that annotation to group the cells when computing the differential-expression
+and drug results, and use the same grouping in `cell_metadata$cluster`.
+
+The breast tutorial also accepts a choice on the command line. Run from the
+repository root with the two RDS inputs, both LINCS files, and an output directory:
+
+```bash
+Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92742" "$out" --list
+Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92742" "$out" C1
+```
+
+Replace `C1` with a listed label. Quote names containing spaces. A selected
+run prints the path to its own ranked CSV under the output directory. Omitting
+the label retains the original all-cluster tutorial behavior.
+
 #### Step 6: Select mono-drug therapies
 ```
 library('Asgard')

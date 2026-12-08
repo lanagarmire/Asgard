@@ -1,18 +1,38 @@
-# Run from the repository root with the four paths shown in the report.
-# Input RDS files are the public tutorial's limma list and cell metadata.
+# Run from the repository root. Extra arguments select exact group labels.
 args <- commandArgs(trailingOnly = TRUE)
-stopifnot(length(args) == 5L)
+if (length(args) < 5L) {
+    stop("Usage: Rscript examples/score_breast_clusters.R DEGS METADATA GSE70138 GSE92742 OUT [--list | LABEL ...]",
+         call. = FALSE)
+}
+selected <- unique(args[-seq_len(5L)])
+degs <- readRDS(args[1])
+cells <- readRDS(args[2])
+case <- c("PDX-110", "PDX-332")
+counts <- table(as.character(cells$cluster[cells$sample %in% case]))
+available <- intersect(names(counts[counts > 3L]), names(degs))
+if (identical(selected, "--list")) {
+    cat(available, sep = "\n")
+    quit(status = 0L)
+}
+unknown <- setdiff(selected, available)
+if (length(unknown)) {
+    stop("Unavailable group: ", paste(unknown, collapse = ", "),
+         ". Available groups: ", paste(available, collapse = ", "), call. = FALSE)
+}
+if (length(selected)) degs <- degs[selected]
 .libPaths(c(".container-library", .libPaths()))
 suppressPackageStartupMessages(library(Asgard))
 load("data/L1000_meta.rda")
 load("data/FDA_drug.rda")
 source("R/CombinePvalue.R")
 source("R/DrugScore.R")
-degs <- readRDS(args[1])
-cells <- readRDS(args[2])
-case <- c("PDX-110", "PDX-332")
 out <- args[5]
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
+hit_path <- file.path(out, "drug_hits.rds")
+if (length(selected)) {
+    out <- tempfile(pattern = "selection-", tmpdir = out)
+    if (!dir.create(out)) stop("Could not create a selection output directory")
+}
 lines <- cell_data$cell_id[cell_data$primary_site == "breast"]
 
 # Build the same per-signature ranks as PrepareReference. Match genes and
@@ -31,10 +51,9 @@ rank_phase <- function(meta, path) {
     stopifnot(!anyNA(rownames(ranks)), !anyDuplicated(rownames(ranks)))
     list(ranks = ranks, names = paste(meta$pert_iname, meta$pert_id, sep = "_"))
 }
-hit_path <- file.path(out, "drug_hits.rds")
-if (file.exists(hit_path)) {
-    hits <- readRDS(hit_path)
-} else {
+hits <- if (file.exists(hit_path)) readRDS(hit_path) else NULL
+if (length(selected) && all(selected %in% names(hits))) hits <- hits[selected]
+if (is.null(hits) || !all(names(degs) %in% names(hits))) {
     a <- rank_phase(col_meta_GSE70138, args[3])
     b <- rank_phase(col_meta_GSE92742, args[4])
     stopifnot(setequal(rownames(a$ranks), rownames(b$ranks)))
@@ -51,14 +70,15 @@ if (file.exists(hit_path)) {
     }
     hits <- setNames(parallel::mclapply(names(degs), test_one, mc.cores = workers), names(degs))
     stopifnot(all(vapply(hits, is.data.frame, logical(1))))
-    saveRDS(hits, hit_path)
+    saveRDS(hits, file.path(out, "drug_hits.rds"))
     rm(ref)
     gc()
 }
 score_args <- list(cell_metadata = cells, cluster_degs = degs, cluster_drugs = hits,
                    tissue = "breast", gse70138_gctx_path = args[3], gse92742_gctx_path = args[4], case = case)
-scores <- do.call(DrugScore, c(score_args, list(by_cluster = TRUE)))
+scores <- do.call(DrugScore, c(score_args, list(clusters = selected, by_cluster = TRUE)))
 stopifnot(nrow(scores) > 0L, !anyDuplicated(scores[, c("cluster", "drug")]))
+if (length(selected)) stopifnot(setequal(unique(scores$cluster), selected))
 leaders <- do.call(rbind, lapply(split(scores, scores$cluster), head, 1L))
 write.csv(scores, file.path(out, "cluster_drug_scores.csv"), row.names = FALSE)
 write.csv(leaders, file.path(out, "first_ranked.csv"), row.names = FALSE)
@@ -73,4 +93,5 @@ for (part in split(scores, scores$cluster)) {
 }
 writeLines(capture.output(sessionInfo()), file.path(out, "sessionInfo.txt"))
 print(leaders, row.names = FALSE, digits = 8)
+cat("Ranked drugs:", normalizePath(file.path(out, "cluster_drug_scores.csv")), "\n")
 cat("PASS: single-cluster score and P value; BH in every cluster. Rows:", nrow(scores), "\n")
