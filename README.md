@@ -470,6 +470,8 @@ paired by cluster during differential expression. A cluster needs at least
 four selected case cells. The score uses that cluster's GetDrug FDR and the
 fraction of its measured significant genes reversed by the drug.
 
+For Cheaha commands and a complete example, see [Rank drugs for a chosen cell group](RUN_SELECTED_CELL_TYPE.md).
+
 To choose a group interactively in RStudio, list the eligible labels and pass
 the user's selection to `DrugScore`:
 
