@@ -28,6 +28,8 @@ if (label == "--list-ids") {
     quit()
 }
 if (label == "--list") {
+    # Keep each cluster and its annotation on one line when stdout is piped.
+    options(width = 10000L)
     if (length(args) == 1L) {
         annotations <- read.csv(file.path(study_dir, "cluster-annotations.csv"))
         counts <- study[match(available, study$cluster), ]
