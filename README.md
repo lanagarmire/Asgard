@@ -5,6 +5,22 @@ combinations to address the cellular heterogeneity of patients.
 
 ![image](asgard_pipeline.png)
 
+## Run a chosen cluster with Docker
+
+Build the image from this checkout with `docker build -t asgard:sai .`. List the groups, then give the command one exact cluster label. CSV goes to standard output.
+
+```bash
+docker run --rm asgard:sai cluster --list
+docker run --rm asgard:sai cluster C1 > C1-results.csv
+```
+
+The default command selects the saved breast study results (995 drugs per group, C1 through C8). For a fresh calculation, mount your prepared data and pass a second argument: an RDS file containing the named argument list for `Asgard::DrugScore`. Use paths inside the container for both reference matrices. The command sets `clusters` and `by_cluster` for you.
+
+```bash
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --list /data/score_args.rds
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster "T cells" /data/score_args.rds > T-cells.csv
+```
+
 ## Test cluster-specific scoring with Docker
 
 Use a fresh checkout of the `sai` branch, or run `git pull --ff-only` in an existing checkout of that branch.

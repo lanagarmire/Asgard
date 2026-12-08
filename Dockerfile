@@ -44,4 +44,5 @@ RUN R CMD INSTALL --no-multiarch --with-keep.source . \
     && Rscript --vanilla -e 'library(Asgard); stopifnot(packageVersion("Asgard") == "1.0.0"); stopifnot(all(c("GetDrug", "GetDrugRef", "PrepareReference", "DrugScore", "TopDrug") %in% getNamespaceExports("Asgard"))); cat("ASGARD_IMAGE_READY\n")'
 
 # Keep the Rocker RStudio Server entrypoint and default command intact.
+COPY --chmod=0755 docker/cluster /usr/local/bin/cluster
 WORKDIR /home/rstudio
