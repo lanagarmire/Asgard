@@ -9,24 +9,24 @@ Use a Cheaha compute shell with access to the completed tutorial. The short laun
 **1. Open the run directory.** This path uses the account that prepared the run.
 
 ```bash
-cd /data/user/srenduch/projects/Asgard/tutorial/fang-rerun-sE1lpe
+cd /data/user/srenduch/projects/Asgard/tutorial/fang-rerun-sE1lpe/paper-eight
 ```
 
 **2. See which groups you can choose.**
 
 ```bash
-bash choose-group.sh --list
+bash choose-cluster.sh --list
 ```
 
-This run lists C1 through C7.
+This release-compatible run lists all eight published groups, C1 through C8.
 
-**3. Run the group you want.** Replace `C1` with your choice.
+**3. Run the group you want.** Replace `C8` with your choice.
 
 ```bash
-bash choose-group.sh C1
+bash choose-cluster.sh C8
 ```
 
-**4. Open your results.** The line beginning with `Ranked drugs` prints the full path to `cluster_drug_scores.csv`. Each request gets its own `output/selection-...` folder. Open the CSV in Excel, or use `head` followed by the printed file path in the shell. The columns give the chosen group, drug name, therapeutic score, p-value, and FDR (the p-value adjusted for testing many drugs). The highest scores come first. Equal scores share the same standing.
+**4. Open your results.** The line beginning with `Ranked drugs` prints the full path to `cluster_drug_scores.csv`. Each request gets its own `fresh-release/selection-...` folder. Open the CSV in Excel, or use `head` followed by the printed file path in the shell. The columns give the chosen group, drug name, therapeutic score, p-value, and FDR (the p-value adjusted for testing many drugs). The highest scores come first. Equal scores share the same standing.
 
 ## In RStudio
 
@@ -70,6 +70,6 @@ Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92
 Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92742" "$out" C1
 ```
 
-The command-line example uses the public tutorial's breast tissue and case samples. Use the R interface for other tissues or case groups. Quote a label containing spaces. Omitting the labels from the Rscript command runs every eligible group. The prepared Cheaha launcher displays the choices when called without arguments.
+The command-line example uses the public tutorial's breast tissue and case samples. Use the R interface for other tissues or case groups. Quote a label containing spaces. Omitting the labels from the Rscript command runs every eligible group. On Cheaha, pass `--list` to display the choices.
 
 The change lives in [the tutorial script](examples/score_breast_clusters.R). The existing container supplies the R environment and [DrugScore](R/DrugScore.R) supplies the scoring method. The updated tutorial script can run inside the existing image.

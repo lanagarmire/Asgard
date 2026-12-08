@@ -5,6 +5,24 @@ combinations to address the cellular heterogeneity of patients.
 
 ![image](asgard_pipeline.png)
 
+## Test cluster-specific scoring with Docker
+
+Use a fresh checkout of the `sai` branch, or run `git pull --ff-only` in an existing checkout of that branch.
+
+```bash
+git clone --branch sai https://github.com/rspraneethk2076/Asgard.git
+cd Asgard
+docker build -t asgard:sai .
+docker run --rm -w /home/rstudio/Asgard --entrypoint Rscript asgard:sai examples/paper-eight/smoke.R
+docker run --rm -w /home/rstudio/Asgard --entrypoint Rscript asgard:sai examples/paper-eight/check-results.R
+```
+
+The first test calls the installed `Asgard::DrugScore` with two synthetic drug profiles. Selecting C8 must return two rows, with scores of **2** for mebendazole and **1** for colchicine. The second test checks the actual study export. It recomputes **7,960 scores and their within-cluster FDRs** from saved intermediate values. In the breast cancer data, C8 ranks **mebendazole first (2.646982)** and **colchicine second (2.636287)**. Both tests print `PASS` on success and require only files in this checkout.
+
+The release-compatible rerun used all eight published clusters. Its mean Figure 3A AUC was **0.82845** using the paper's p-value ranking. On the same eligible drug names, a separate comparison gave **0.77918** for the new therapeutic score and **0.83886** for p-value ranking. The release-compatible C8 results are finite. A zero input FDR together with gene reversal can still produce `Inf` in other runs.
+
+See [Run a chosen cluster](RUN_SELECTED_CELL_TYPE.md) for Cheaha and RStudio instructions. The [eight-cluster reproduction guide](examples/paper-eight/README.md) lists the inputs, full recomputation commands and reference results.
+
 ### **Citation**
 
 > He, B., Xiao, Y., Liang, H. et al. ASGARD is A Single-cell Guided Pipeline to
