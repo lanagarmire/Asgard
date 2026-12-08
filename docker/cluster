@@ -1,16 +1,18 @@
 #!/usr/bin/env Rscript
 args <- commandArgs(trailingOnly = TRUE)
-usage <- "Usage: cluster LABEL|--list [score_args.rds]"
+usage <- "Usage: cluster LABEL|--list|--list-ids [score_args.rds]"
 if (identical(args, "--help")) {
-    cat(usage, "\nThe default dataset is the saved eight-cluster breast study.\n")
+    cat(usage, "\n--list shows cluster details; --list-ids prints one label per line.\n",
+        "The default dataset is the saved eight-cluster breast study.\n", sep = "")
     quit()
 }
 if (!length(args) || length(args) > 2L) stop(usage, call. = FALSE)
 label <- args[[1L]]
 
 if (length(args) == 1L) {
-    file <- "/home/rstudio/Asgard/examples/paper-eight/expected/eight-cluster-drug-metrics.csv"
-    study <- read.csv(file, colClasses = "character", check.names = FALSE)
+    study_dir <- "/home/rstudio/Asgard/examples/paper-eight"
+    study <- read.csv(file.path(study_dir, "expected/eight-cluster-drug-metrics.csv"),
+                      colClasses = "character", check.names = FALSE)
     available <- unique(study$cluster)
 } else {
     inputs <- readRDS(args[[2L]])
@@ -21,8 +23,42 @@ if (length(args) == 1L) {
                                         names(inputs$cluster_drugs)))
 }
 
-if (label == "--list") {
+if (label == "--list-ids") {
     writeLines(available)
+    quit()
+}
+if (label == "--list") {
+    if (length(args) == 1L) {
+        annotations <- read.csv(file.path(study_dir, "cluster-annotations.csv"))
+        counts <- study[match(available, study$cluster), ]
+        annotations <- annotations[match(available, annotations$cluster), ]
+        stopifnot(!anyNA(annotations$cluster))
+        share <- 100 * annotations$leading_normal_cells / as.integer(counts$normal_cells)
+        info <- data.frame(Cluster = available, Tumor = as.integer(counts$tumor_cells),
+                           Normal = as.integer(counts$normal_cells),
+                           "Most common normal type" = sprintf("%s (%.1f%%)",
+                               annotations$leading_normal_type, share),
+                           "Tumor observation" = annotations$tumor_observation, check.names = FALSE)
+        cat("Breast epithelial cells from two tumor models and three healthy donors.\n\n")
+        print(info, row.names = FALSE, right = FALSE)
+        cat("\nPercentages refer to normal cells in each cluster. Tumor observations describe marker patterns.\n",
+            "Luminal cells line the inside of breast ducts. Basal cells lie toward the outside.\n", sep = "")
+    } else {
+        info <- data.frame(Cluster = available, Cells = as.integer(sizes[available]))
+        type_column <- intersect(c("cell_type", "celltype"), names(cells))
+        if (length(type_column)) {
+            types <- trimws(as.character(cells[[type_column[1L]]]))
+            info[["Cell types in input (counts)"]] <- vapply(available, function(id) {
+                in_group <- cells$cluster %in% id & !is.na(types) & nzchar(types)
+                counts <- sort(table(types[in_group]), decreasing = TRUE)
+                if (!length(counts)) return("Unannotated")
+                paste(sprintf("%s (%d)", names(counts), as.integer(counts)), collapse = ", ")
+            }, character(1))
+        }
+        cat("Eligible clusters in the supplied data. Counts use cells included by the case filter.\n\n")
+        print(info, row.names = FALSE, right = FALSE)
+        if (!length(type_column)) cat("\nFor cell-type descriptions, include cell_type in cell_metadata.\n")
+    }
     quit()
 }
 if (!label %in% available) {

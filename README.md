@@ -14,6 +14,8 @@ docker run --rm asgard:sai cluster --list
 docker run --rm asgard:sai cluster C1 > C1-results.csv
 ```
 
+`cluster --list` shows tumor and normal cell counts, the most common normal cell type and its share, and a separate tumor observation. For example, C4 has 499 tumor cells and 4,150 normal cells, of which 98.9% are basal. For one bare ID per line, use `cluster --list-ids`. With custom inputs, the list shows eligible cell counts and cell-type annotations from your own metadata (`cell_type` or `celltype`, when provided). See the [annotation sources](examples/paper-eight/README.md#cluster-annotations) for how to interpret the labels.
+
 The default command selects the saved breast study results (995 drugs per group, C1 through C8). For a fresh calculation, mount your prepared data and pass a second argument: an RDS file containing the named argument list for `Asgard::DrugScore`. Use paths inside the container for both reference matrices. The command sets `clusters` and `by_cluster` for you.
 
 ```bash

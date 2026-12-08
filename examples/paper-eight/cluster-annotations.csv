@@ -1,0 +1,9 @@
+cluster,leading_normal_type,leading_normal_cells,tumor_observation
+C1,Luminal L1.1,2063,Epithelial
+C2,Luminal L2,904,Epithelial
+C3,Luminal L1.2,933,Stress-associated markers
+C4,Basal,4105,Contractile markers (mainly one model)
+C5,Luminal L2,125,Epithelial
+C6,Basal,1591,Epithelial
+C7,Luminal L2,21,Interferon-response markers
+C8,Luminal L1.2,388,Epithelial; only 15 tumor cells
