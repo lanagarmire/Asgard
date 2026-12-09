@@ -24,187 +24,119 @@
 #' @param case A vector containing case sample names.
 #' @param fda_drugs_only logical; if TRUE, will only return FDA-approved drugs, 
 #' else, will return all drugs/compounds.
-#' @return A data frame of drug score, P-value and FDR.
+#' @param by_cluster If TRUE, return one ranking per eligible cluster. Each
+#' cluster has unit weight, as when selecting that cluster alone.
+#' @return By default, one row per drug. With by_cluster = TRUE, columns are
+#' cluster, drug, Drug.therapeutic.score, P.value and FDR. The output FDR is
+#' BH-adjusted within each cluster. The score uses the input GetDrug FDR.
 #' @export
 #' @import cmapR
 DrugScore <- function(cell_metadata, cluster_degs, cluster_drugs, tissue,
-					  gse70138_gctx_path, gse92742_gctx_path, 
-					  clusters = NULL, case = NULL, fda_drugs_only = TRUE) {
+                      gse70138_gctx_path, gse92742_gctx_path,
+                      clusters = NULL, case = NULL, fda_drugs_only = TRUE,
+                      by_cluster = FALSE) {
+    if (length(clusters)) {
+        clusters <- unique(as.character(clusters))
+        unknown <- setdiff(clusters, unique(as.character(cell_metadata$cluster)))
+        if (length(unknown)) stop("Unknown cluster: ", paste(unknown, collapse = ", "))
+        cell_metadata <- cell_metadata[cell_metadata$cluster %in% clusters, , drop = FALSE]
+    }
+    if (length(case)) {
+        cell_metadata <- cell_metadata[cell_metadata$sample %in% case, , drop = FALSE]
+    }
+    sizes <- table(as.character(cell_metadata$cluster))
+    eligible <- intersect(names(sizes[sizes > 3]), intersect(names(cluster_degs), names(cluster_drugs)))
+    proportions <- round(100 * sizes / nrow(cell_metadata), 2) / 100
 
-	# Subset input data to the set of clusters we are interested in 
-    if (length(clusters) > 0) {
-    	clusters = intersect(clusters, unique(cell_metada$cluster))
-      	cell_metadata = subset(cell_metadata, cluster %in% clusters)
-      	cluster_drugs = cluster_drugs[clusters]
-      	cluster_degs = cluster_degs[clusters]
+    hits <- lapply(eligible, function(cluster) {
+        x <- cluster_drugs[[cluster]]
+        x <- x[!duplicated(x$Drug.name), , drop = FALSE]
+        if (fda_drugs_only) x <- x[x$Drug.name %in% FDA.drug, , drop = FALSE]
+        if (!nrow(x)) return(NULL)
+        data.frame(cluster = cluster, drug = as.character(x$Drug.name),
+                   P.value = x$P.value, input_fdr = x$FDR, stringsAsFactors = FALSE)
+    })
+    hits <- do.call(rbind, hits)
+    empty <- data.frame(cluster = character(), drug = character(),
+                        Drug.therapeutic.score = numeric(), P.value = numeric(), FDR = numeric())
+    if (!nrow(as.data.frame(hits))) {
+        if (by_cluster) return(empty)
+        return(empty[, 3:5, drop = FALSE])
     }
 
-    # Calculate cluster proportions in diseased tissue
-    if (length(case) > 0) {
-      	cell_metadata <- subset(cell_metadata, sample %in% case)
+    # Read only signatures for the selected tissue and drugs. Gene IDs and
+    # signature IDs must stay aligned even when only one signature is present.
+    cell_lines <- cell_data$cell_id[cell_data$primary_site == tissue]
+    read_responses <- function(meta, path) {
+        keep <- meta$cell_id %in% cell_lines & meta$pert_iname %in% hits$drug
+        meta <- meta[keep, c("sig_id", "pert_iname"), drop = FALSE]
+        if (!nrow(meta)) return(NULL)
+        mat <- cmapR::parse_gctx(path, cid = as.character(meta$sig_id))@mat
+        symbol <- gene_meta$pr_gene_symbol[match(rownames(mat), gene_meta$pr_gene_id)]
+        mapped <- !is.na(symbol)
+        mat <- mat[mapped, , drop = FALSE]
+        rownames(mat) <- symbol[mapped]
+        if (anyDuplicated(rownames(mat))) stop("Non-unique gene symbols in drug reference")
+        list(mat = mat, drug = as.character(meta$pert_iname[match(colnames(mat), meta$sig_id)]))
     }
-    clustering <- cell_metadata$cluster
-    cluster_sizes <- table(clustering)
-    cluster_sizes <- cluster_sizes[which(cluster_sizes > 3)]
-    cluster_prop <- round(100*cluster_sizes/nrow(cell_metadata), 2) 
-
-    # Combine cluster drugs into a single data frame
-    drug_list <- data.frame()
-    for (i in names(cluster_drugs)) {
-    	ith_cluster_drugs <- cluster_drugs[[i]]
-		drug_names <- ith_cluster_drugs$Drug.name
-      	ith_cluster_drugs <- ith_cluster_drugs[!duplicated(drug_names), ]
-
-		# Subset to FDA drugs
-      	if (fda_drugs_only) {
-      		drug_names <- intersect(drug_names, FDA.drug)
-      	}
-
-      	if (length(drug_names)>0) {
-      		ith_cluster_drugs <- subset(ith_cluster_drugs, Drug.name %in% drug_names)
-      		fdrs <- ith_cluster_drugs$FDR
-      		p_values <- ith_cluster_drugs$P.value
-      		
-			temp <- data.frame(
-				drug = drug_names, 
-				cluster = i,
-				cluster_prop = cluster_prop[i],
-				p_value = p_values,
-				fdr = fdrs,
-				row.names = NULL
-			)
-      		drug_list <- rbind(drug_list, temp)
-      	}
+    phases <- Filter(Negate(is.null), list(read_responses(col_meta_GSE92742, gse92742_gctx_path),
+                                           read_responses(col_meta_GSE70138, gse70138_gctx_path)))
+    covered <- unique(unlist(lapply(phases, function(x) x$drug)))
+    missing <- setdiff(unique(hits$drug), covered)
+    if (length(missing)) warning("No tissue signatures for: ", paste(missing, collapse = ", "))
+    hits <- hits[hits$drug %in% covered, , drop = FALSE]
+    if (!nrow(hits)) {
+        if (by_cluster) return(empty)
+        return(empty[, 3:5, drop = FALSE])
     }
-    drug_list <- unique(drug_list)
-    drug_list$weighted_prop <- drug_list$cluster_prop*(-log10(drug_list$fdr))
-    drug_list[is.na(drug_list)] <- 0
-
-    drug_coverage <- tapply(drug_list$weighted_prop, drug_list$drug, sum)
-    drugs <- rownames(drug_coverage)
-
-    # Combine cluster spesific p-values of drugs
-    if(length(unique(names(cluster_drugs)))>1){
-       	combined_p_values <- tapply(drug_list$p_value, drug_list$drug, CombineP)
-    }else{
-      	combined_p_values <- drug_list$p_value
-      	names(combined_p_values) <- drug_list$drug
-    }
-  
-	# Cell line information
-    cell_lines <- subset(cell_data, primary_site == tissue)$cell_id
-
-    # Load drugs metadata for GSE92742 and subset it to tissue of interest and 
-	# drugs of interest
-    drug_metadata_92742 <- col_meta_GSE92742[, c("sig_id", "pert_iname")]
-    row.names(drug_metadata_92742) <- drug_metadata_92742$sig_id
-    idx <- which(col_meta_GSE92742$cell_id %in% cell_lines & 
-				 col_meta_GSE92742$pert_iname %in% drugs)
-    sig_ids <- col_meta_GSE92742$sig_id[idx]
-    drug_metadata_92742 <- drug_metadata_92742[sig_ids, ]
-
-    # Load drug response for GSE92742
-    exprs <- as.data.frame(parse_gctx(gse92742_gctx_path, cid=sig_ids)@mat)
-    treatments <- colnames(exprs)
-	exprs$gene_id <- row.names(exprs)
-    tmp <- merge(exprs, gene_meta, by.x="gene_id", by.y="pr_gene_id")
-    drug_responses_92742 <- tmp[, c("pr_gene_symbol", treatments)]
-
-    # Load drugs metadata for GSE70138 and subset it to tissue of interest and 
-	# drugs of interest
-    drug_metadata_70138 <- col_meta_GSE70138[, c("sig_id", "pert_iname")]
-    row.names(drug_metadata_70138) <- drug_metadata_70138$sig_id
-    idx <- which(col_meta_GSE70138$cell_id %in% cell_lines & 
-				 col_meta_GSE70138$pert_iname %in% drugs)
-    sig_ids <- col_meta_GSE70138$sig_id[idx]
-    drug_metadata_70138 <- drug_metadata_70138[sig_ids, ]
-
-    # Load drug response for GSE70138
-    exprs <- as.data.frame(parse_gctx(gse70138_gctx_path, cid=sig_ids)@mat)
-    treatments <- colnames(exprs)
-    exprs$gene_id <- row.names(exprs)
-	tmp <- merge(exprs, gene_meta, by.x="gene_id", by.y="pr_gene_id")
-    drug_responses_70138 <- tmp[, c("pr_gene_symbol", treatments)]
-
-    drug_responses <- merge(drug_responses_92742, drug_responses_70138, 
-							by="pr_gene_symbol")
-    row.names(drug_responses) <- drug_responses[, 1]
-    drug_responses <- drug_responses[, -1]
-    drug_metadata <- rbind(drug_metadata_92742, drug_metadata_70138)
-
-	# Find DEGs that are common to all clusters
-    common_degs <- list()
-    for (i in names(cluster_degs)) {
-    	ith_cluster_degs <- cluster_degs[[i]]
-      	ith_cluster_degs <- subset(ith_cluster_degs, adj.P.Val < 0.05)
-		if (length(ith_cluster_degs) > 0) {
-	    	common_degs[[i]] <- rownames(ith_cluster_degs)
-		}
-    }
-	common_degs <- Reduce(intersect, common_degs)
-
-	# Combine cluster specific DEG scores into a matrix
-	deg_scores <- data.frame()
-    for (i in names(cluster_degs)) {
-    	ith_cluster_degs <- cluster_degs[[i]]
-    	if (nrow(deg_scores) == 0) {
-    		deg_scores <- data.frame(score = ith_cluster_degs[common_degs, "score"])
-    	} else {
-    	    tmp <- data.frame(score = ith_cluster_degs[common_degs,"score"])
-        	deg_scores <- cbind(deg_scores, tmp)
-       }
-    }
-    deg_scores <- as.matrix(deg_scores)
-    row.names(deg_scores) <- common_degs
-
-    deg_scores_mean <- apply(deg_scores, 1, mean)
-    names(deg_scores_mean) <- common_degs
-
-	# Calculate drug score
-    drug_scores <- list()
+    genes <- Reduce(intersect, lapply(phases, function(x) rownames(x$mat)))
+    degs <- lapply(cluster_degs[eligible], function(x) {
+        keep <- which(x$adj.P.Val < 0.05)
+        setNames(x$score[keep], rownames(x)[keep])
+    })
+    hits$Drug.therapeutic.score <- 0
+    drugs <- sort(unique(hits$drug))
     for (drug in drugs) {
-		# Get response from CMap
-		treatments <- subset(drug_metadata, pert_iname == drug)$sig_id
-		if (length(treatments) > 1) {
-			curr_drug_response <- drug_responses[, treatments]
-			mean_response <- apply(curr_drug_response, 1, mean)
-		} else {
-			curr_drug_response <- drug_responses[, treatments]
-			mean_response <- curr_drug_response
-		}
-
-		drug_stats <- drug_list[drug_list$drug == drug, ]
-		drug_score <- 0
-		for (i in names(cluster_degs)) {
-			cluster_prop <- drug_stats[drug_stats$cluster == i, "cluster_prop"]
-			fdr <- drug_stats[drug_stats$cluster == i, "fdr"]
-			p_value <- drug_stats[drug_stats$cluster == i, "p_value"]
-
-			ith_cluster_degs <- cluster_degs[[i]]
-      		ith_cluster_degs <- subset(ith_cluster_degs, adj.P.Val < 0.05)
-
-			treatable_degs <- intersect(row.names(ith_cluster_degs), names(mean_response))
-			if (length(treatable_degs > 0)) {
-				deg_scores <- ith_cluster_degs[treatable_degs, "score"]
-
-				treated_degs <- -deg_scores*mean_response[treatable_degs]
-				treated_degs <- treated_degs[which(treated_degs > 0)]
-
-				treated_degs_ratio <- length(treated_degs)/length(treatable_degs)
-				drug_score <- drug_score +
-					(cluster_prop/100)*(-log10(fdr))*treated_degs_ratio
-			}
-	    }
-		
-		drug_scores[[drug]] <- drug_score
+        total <- setNames(numeric(length(genes)), genes)
+        count <- 0L
+        for (phase in phases) {
+            idx <- which(phase$drug == drug)
+            if (length(idx)) {
+                total <- total + rowSums(phase$mat[genes, idx, drop = FALSE])
+                count <- count + length(idx)
+            }
+        }
+        response <- total / count
+        for (row in which(hits$drug == drug)) {
+            changes <- degs[[hits$cluster[row]]]
+            measured <- intersect(names(changes), genes)
+            if (length(measured)) {
+                reversed <- sum(changes[measured] * response[measured] < 0, na.rm = TRUE)
+                if (reversed > 0) {
+                    hits$Drug.therapeutic.score[row] <- -log10(hits$input_fdr[row]) *
+                        (reversed / length(measured))
+                }
+            }
+        }
     }
-	drug_scores <- t(as.data.frame(drug_scores))
+    if (by_cluster) {
+        hits$FDR <- ave(hits$P.value, hits$cluster, FUN = function(p) p.adjust(p, "BH"))
+        hits <- hits[order(hits$cluster, -hits$Drug.therapeutic.score, hits$drug),
+                     names(empty), drop = FALSE]
+        rownames(hits) <- NULL
+        return(hits)
+    }
+    weights <- as.numeric(proportions[hits$cluster])
+    overall_drug_scores(hits, weights)
+}
 
-    out <- data.frame(
-		Drug.therapeutic.score = drug_scores,
-		P.value = combined_p_values[drugs],
-		FDR = p.adjust(combined_p_values[drugs], method = "BH")
-	)
-    return(out)
-
+# Share the aggregation between freshly calculated and saved cluster scores.
+overall_drug_scores <- function(hits, weights) {
+    drugs <- sort(unique(hits$drug))
+    scores <- tapply(weights * hits$Drug.therapeutic.score, hits$drug, sum)
+    combine <- function(p) if (length(p) == 1L) p else CombineP(p)
+    p <- tapply(hits$P.value, hits$drug, combine)
+    data.frame(Drug.therapeutic.score = as.numeric(scores[drugs]),
+               P.value = as.numeric(p[drugs]), FDR = as.numeric(p.adjust(p[drugs], "BH")),
+               row.names = drugs)
 }

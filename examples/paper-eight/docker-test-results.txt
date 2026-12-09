@@ -1,0 +1,28 @@
+Docker validation for ASGARD
+Platform: linux/amd64
+Image: ghcr.io/rspraneethk2076/asgard@sha256:b45556a240eb0d785102f27fbd8bb54fe1a4067a4e7ea6ddd9038b219829bb92
+Image source revision: ec6fe8224c824bb1e266148a01bf088e65e2ea62
+
+examples/paper-eight/smoke.R (exit 0)
+cluster        drug Drug.therapeutic.score P.value  FDR
+      C8 mebendazole                      2   0.005 0.01
+      C8  colchicine                      1   0.010 0.01
+PASS: selecting C8 reproduced both expected scores.
+
+examples/paper-eight/check-results.R (exit 0)
+cluster cluster_rank        drug Drug.therapeutic.score      P.value
+      C8            1 mebendazole               2.646982 5.280916e-08
+      C8            2  colchicine               2.636287 4.217331e-08
+          FDR
+ 2.627256e-05
+ 2.627256e-05
+PASS: verified 7,960 exported scores and within-cluster FDRs.
+
+Docker CSV export checks (exit 0)
+PASS: --all matched every saved value for 7,960 rows (995 drugs in each of C1-C8).
+PASS: C1 matched the 995 C1 rows of --all, including their order.
+PASS: --overall returned 995 distinct drugs in descending weighted-score order.
+PASS: independent weighted sums matched every overall score (relative tolerance 1e-11).
+PASS: SciPy Fisher combination and Benjamini-Hochberg adjustment matched all 995 overall p-values and FDRs (relative tolerance 1e-10).
+
+These checks use a synthetic GCTX fixture and saved breast study intermediates.

@@ -1,0 +1,16 @@
+.git
+.Rproj.user
+.container-library
+run-logs
+tutorial
+outputs
+work
+*.sif
+*.gctx
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+.Rhistory
+.RData
+ASGARD_DOCKER_AND_MEETING_NOTES.md
