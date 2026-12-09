@@ -1,8 +1,10 @@
 #!/usr/bin/env Rscript
 args <- commandArgs(trailingOnly = TRUE)
-usage <- "Usage: cluster LABEL|--list|--list-ids [score_args.rds]"
+usage <- "Usage: cluster LABEL|--all|--overall|--list|--list-ids [score_args.rds]"
 if (identical(args, "--help")) {
     cat(usage, "\n--list shows cluster details; --list-ids prints one label per line.\n",
+        "--all exports all eligible clusters (one row per cluster and drug).\n",
+        "--overall exports one weighted ranking across clusters (one row per drug).\n",
         "The default dataset is the saved eight-cluster breast study.\n", sep = "")
     quit()
 }
@@ -63,19 +65,33 @@ if (label == "--list") {
     }
     quit()
 }
-if (!label %in% available) {
+full_study <- label %in% c("--all", "--overall")
+if (!full_study && !label %in% available) {
     stop("Unavailable cluster '", label, "'. Available: ", paste(available, collapse = ", "),
          call. = FALSE)
 }
 
 if (length(args) == 1L) {
-    scores <- study[study$cluster == label, , drop = FALSE]
+    if (label == "--overall") {
+        for (column in c("Drug.therapeutic.score", "P.value", "tumor_weight_for_overall")) {
+            study[[column]] <- as.numeric(study[[column]])
+        }
+        scores <- Asgard:::overall_drug_scores(study, study$tumor_weight_for_overall)
+    } else if (label == "--all") {
+        scores <- study
+    } else {
+        scores <- study[study$cluster == label, , drop = FALSE]
+    }
 } else {
-    inputs$clusters <- label
-    inputs$by_cluster <- TRUE
+    inputs$clusters <- if (full_study) NULL else label
+    inputs$by_cluster <- label != "--overall"
     utils::data("FDA_drug", "L1000_meta", package = "Asgard", envir = .GlobalEnv)
     # Some reference readers print progress. Keep stdout a valid CSV stream.
     sink(stderr())
     scores <- tryCatch(do.call(Asgard::DrugScore, inputs), finally = sink())
+}
+if (label == "--overall") {
+    scores <- data.frame(drug = rownames(scores), scores, row.names = NULL)
+    scores <- scores[order(-scores$Drug.therapeutic.score, scores$drug), , drop = FALSE]
 }
 write.csv(scores, stdout(), row.names = FALSE)

@@ -28,6 +28,26 @@ stopifnot(nrow(all) == 4L, identical(one$drug, drugs),
           isTRUE(all.equal(one, all[all$cluster == "C8", ], check.attributes = FALSE)),
           isTRUE(all.equal(one$Drug.therapeutic.score, c(2, 1))),
           isTRUE(all.equal(one$FDR, c(.01, .01))))
+# The Docker CLI must score both clusters even when the input saved a selection.
+if (nzchar(Sys.which("cluster"))) {
+    args$clusters <- "C8"
+    rds <- tempfile(fileext = ".rds")
+    saveRDS(args, rds)
+    run_cli <- function(mode) {
+        csv <- system2("cluster", c(mode, rds), stdout = TRUE)
+        stopifnot(is.null(attr(csv, "status")))
+        read.csv(text = csv)
+    }
+    collective <- run_cli("--all")
+    pooled <- run_cli("--overall")
+    fisher <- pchisq(-4 * log(hits$P.value), df = 4, lower.tail = FALSE)
+    stopifnot(isTRUE(all.equal(collective, all)),
+              setequal(pooled$drug, drugs),
+              isTRUE(all.equal(pooled$Drug.therapeutic.score, c(1, 1))),
+              isTRUE(all.equal(pooled$P.value[match(drugs, pooled$drug)], fisher)),
+              isTRUE(all.equal(pooled$FDR, p.adjust(pooled$P.value, "BH"))))
+    unlink(rds)
+}
 unlink(files)
 print(one, row.names = FALSE)
 cat("PASS: selecting C8 reproduced both expected scores.\n")

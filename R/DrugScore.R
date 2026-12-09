@@ -127,6 +127,12 @@ DrugScore <- function(cell_metadata, cluster_degs, cluster_drugs, tissue,
         return(hits)
     }
     weights <- as.numeric(proportions[hits$cluster])
+    overall_drug_scores(hits, weights)
+}
+
+# Share the aggregation between freshly calculated and saved cluster scores.
+overall_drug_scores <- function(hits, weights) {
+    drugs <- sort(unique(hits$drug))
     scores <- tapply(weights * hits$Drug.therapeutic.score, hits$drug, sum)
     combine <- function(p) if (length(p) == 1L) p else CombineP(p)
     p <- tapply(hits$P.value, hits$drug, combine)

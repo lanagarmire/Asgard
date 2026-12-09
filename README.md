@@ -12,7 +12,11 @@ Build the image from this checkout with `docker build -t asgard:sai .`. List the
 ```bash
 docker run --rm asgard:sai cluster --list
 docker run --rm asgard:sai cluster C1 > C1-results.csv
+docker run --rm asgard:sai cluster --all > all-clusters.csv
+docker run --rm asgard:sai cluster --overall > whole-study.csv
 ```
+
+`--all` exports the eight individual rankings together (7,960 rows, 995 drugs per cluster). Filtering its cluster column to C1 gives the same rows as selecting C1 directly. `--overall` ranks the 995 drugs once across the whole study. It weights each cluster score by its share of tumor cells, combines the cluster p-values for each drug using Fisher's method, and adjusts across drugs using Benjamini-Hochberg. Both commands use the saved breast study when run without an input file. Redirecting with `>` saves the CSV in your current directory.
 
 `cluster --list` shows tumor and normal cell counts, the most common normal cell type and its share, and a separate tumor observation. For example, C4 has 499 tumor cells and 4,150 normal cells, of which 98.9% are basal. For one bare ID per line, use `cluster --list-ids`. With custom inputs, the list shows eligible cell counts and cell-type annotations from your own metadata (`cell_type` or `celltype`, when provided). See the [annotation sources](examples/paper-eight/README.md#cluster-annotations) for how to interpret the labels.
 
@@ -21,6 +25,8 @@ The default command selects the saved breast study results (995 drugs per group,
 ```bash
 docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --list /data/score_args.rds
 docker run --rm -v "$PWD:/data:ro" asgard:sai cluster "T cells" /data/score_args.rds > T-cells.csv
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --all /data/score_args.rds > all-clusters.csv
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --overall /data/score_args.rds > whole-study.csv
 ```
 
 ## Test cluster-specific scoring with Docker
