@@ -5,6 +5,48 @@ combinations to address the cellular heterogeneity of patients.
 
 ![image](asgard_pipeline.png)
 
+## Run a chosen cluster with Docker
+
+Build the image from this checkout with `docker build -t asgard:sai .`. List the groups, then give the command one exact cluster label. CSV goes to standard output.
+
+```bash
+docker run --rm asgard:sai cluster --list
+docker run --rm asgard:sai cluster C1 > C1-results.csv
+docker run --rm asgard:sai cluster --all > all-clusters.csv
+docker run --rm asgard:sai cluster --overall > whole-study.csv
+```
+
+`--all` exports the eight individual rankings together (7,960 rows, 995 drugs per cluster). Filtering its cluster column to C1 gives the same rows as selecting C1 directly. `--overall` ranks the 995 drugs once across the whole study. It weights each cluster score by its share of tumor cells, combines the cluster p-values for each drug using Fisher's method, and adjusts across drugs using Benjamini-Hochberg. Both commands use the saved breast study when run without an input file. Redirecting with `>` saves the CSV in your current directory.
+
+`cluster --list` shows tumor and normal cell counts, the most common normal cell type and its share, and a separate tumor observation. For example, C4 has 499 tumor cells and 4,150 normal cells, of which 98.9% are basal. For one bare ID per line, use `cluster --list-ids`. With custom inputs, the list shows eligible cell counts and cell-type annotations from your own metadata (`cell_type` or `celltype`, when provided). See the [annotation sources](examples/paper-eight/README.md#cluster-annotations) for how to interpret the labels.
+
+The default command selects the saved breast study results (995 drugs per group, C1 through C8). For a fresh calculation, mount your prepared data and pass a second argument: an RDS file containing the named argument list for `Asgard::DrugScore`. Use paths inside the container for both reference matrices. The command sets `clusters` and `by_cluster` for you.
+
+```bash
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --list /data/score_args.rds
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster "T cells" /data/score_args.rds > T-cells.csv
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --all /data/score_args.rds > all-clusters.csv
+docker run --rm -v "$PWD:/data:ro" asgard:sai cluster --overall /data/score_args.rds > whole-study.csv
+```
+
+## Test cluster-specific scoring with Docker
+
+Use a fresh checkout of the `sai` branch, or run `git pull --ff-only` in an existing checkout of that branch.
+
+```bash
+git clone --branch sai https://github.com/rspraneethk2076/Asgard.git
+cd Asgard
+docker build -t asgard:sai .
+docker run --rm -w /home/rstudio/Asgard --entrypoint Rscript asgard:sai examples/paper-eight/smoke.R
+docker run --rm -w /home/rstudio/Asgard --entrypoint Rscript asgard:sai examples/paper-eight/check-results.R
+```
+
+The first test calls the installed `Asgard::DrugScore` with two synthetic drug profiles. Selecting C8 must return two rows, with scores of **2** for mebendazole and **1** for colchicine. The second test checks the actual study export. It recomputes **7,960 scores and their within-cluster FDRs** from saved intermediate values. In the breast cancer data, C8 ranks **mebendazole first (2.646982)** and **colchicine second (2.636287)**. Both tests print `PASS` on success and require only files in this checkout.
+
+The release-compatible rerun used all eight published clusters. Its mean Figure 3A AUC was **0.82845** using the paper's p-value ranking. On the same eligible drug names, a separate comparison gave **0.77918** for the new therapeutic score and **0.83886** for p-value ranking. The release-compatible C8 results are finite. A zero input FDR together with gene reversal can still produce `Inf` in other runs.
+
+See [Run a chosen cluster](RUN_SELECTED_CELL_TYPE.md) for Cheaha and RStudio instructions. The [eight-cluster reproduction guide](examples/paper-eight/README.md) lists the inputs, full recomputation commands and reference results.
+
 ### **Citation**
 
 > He, B., Xiao, Y., Liang, H. et al. ASGARD is A Single-cell Guided Pipeline to
@@ -453,6 +495,58 @@ Drug.score <- DrugScore(cell_metadata, cluster_degs = Gene.list,
                         case = Case, gse92742_gctx_path = gse92742_gctx_path, 
                         gse70138_gctx_path = gse70138_gctx_path)
 ```
+
+For a separate ranking in every eligible cluster, add `by_cluster = TRUE`.
+To inspect one tumor–normal cluster pair, also pass its label:
+
+```r
+C1.scores <- DrugScore(cell_metadata, Gene.list, Drug.ident.res, tissue = "breast",
+                       gse70138_gctx_path = gse70138_gctx_path,
+                       gse92742_gctx_path = gse92742_gctx_path,
+                       case = Case, clusters = "C1", by_cluster = TRUE)
+head(C1.scores)
+```
+
+Each row describes one drug in that cluster. The case and control cells were
+paired by cluster during differential expression. A cluster needs at least
+four selected case cells. The score uses that cluster's GetDrug FDR and the
+fraction of its measured significant genes reversed by the drug.
+
+For Cheaha commands and a complete example, see [Rank drugs for a chosen cell group](RUN_SELECTED_CELL_TYPE.md).
+
+To choose a group interactively in RStudio, list the eligible labels and pass
+the user's selection to `DrugScore`:
+
+```r
+case_counts <- table(as.character(cell_metadata$cluster[cell_metadata$sample %in% Case]))
+choices <- Reduce(intersect, list(names(case_counts[case_counts > 3]),
+                                  names(Gene.list), names(Drug.ident.res)))
+if (!length(choices)) stop("No eligible groups in these inputs.")
+choice <- utils::select.list(choices, title = "Choose a cell type or cluster")
+if (!nzchar(choice)) stop("Selection cancelled.")
+chosen_drugs <- DrugScore(cell_metadata, Gene.list, Drug.ident.res, tissue = "breast",
+                          gse70138_gctx_path = gse70138_gctx_path,
+                          gse92742_gctx_path = gse92742_gctx_path,
+                          case = Case, clusters = choice, by_cluster = TRUE)
+head(chosen_drugs)
+```
+
+The choice uses the labels in the analysis. The public breast tutorial uses
+cluster IDs such as `C1`. To offer a cell type such as `Basal epithelial`, use
+that annotation to group the cells when computing the differential-expression
+and drug results, and use the same grouping in `cell_metadata$cluster`.
+
+The breast tutorial also accepts a choice on the command line. Run from the
+repository root with the two RDS inputs, both LINCS files, and an output directory:
+
+```bash
+Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92742" "$out" --list
+Rscript examples/score_breast_clusters.R "$degs" "$metadata" "$gse70138" "$gse92742" "$out" C1
+```
+
+Replace `C1` with a listed label. Quote names containing spaces. A selected
+run prints the path to its own ranked CSV under the output directory. Omitting
+the label retains the original all-cluster tutorial behavior.
 
 #### Step 6: Select mono-drug therapies
 ```
